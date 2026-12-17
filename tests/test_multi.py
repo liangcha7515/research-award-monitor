@@ -1,3 +1,4 @@
+from dataclasses import replace
 import datetime as dt
 import json
 from pathlib import Path
@@ -34,7 +35,7 @@ class MultiTests(unittest.TestCase):
             self.assertEqual(row['title'],title)
 
     def test_failure_isolation_and_no_duplicate(self):
-        nsfc,jn=BY_ID['nsfc'],BY_ID['jn']
+        nsfc,jn=BY_ID['nsfc'],replace(BY_ID['jn'],extra_urls=())
         raw={nsfc.id:'<li><a href="/p1/3381/2824/123.html">国家自然科学基金指南</a></li>',
              jn.id:'<li><a href="/col/col13061/art/2026/art_abc.html">关于揭榜挂帅的通知</a></li>'}
         with tempfile.TemporaryDirectory() as directory:
@@ -56,3 +57,22 @@ class MultiTests(unittest.TestCase):
             with patch('multi_monitor.get_list',side_effect=TimeoutError()):
                 self.assertEqual(multi.run(output,archive,sources=(nsfc,jn)),1)
             self.assertEqual(archive.read_bytes(),baseline)
+
+    def test_cloud_date_widget(self):
+        source=BY_ID['sdcloud']
+        raw='<li><div>15/ <span>12月</span> <span>2026年</span> <span>2026.12</span></div><a href="/newportal/articles/ch00018/202612/abc.shtml">重点研发计划</a></li><li><a href="/newportal/articles/ch00018/202612/def.shtml">自然科学基金</a></li>'
+        rows=core.parse(raw,source.article,preceding_date=True)
+        self.assertEqual(rows['sdcloud:abc']['published'],'2026-12-15')
+        self.assertIsNone(rows['sdcloud:def']['published'])
+
+    def test_public_dynamic_only(self):
+        source=BY_ID['cast']
+        raw='<a href="/xw/tzgg/ZZRC/art/2026/art_abc.html">中国科协青年人才托举工程</a>'
+        with patch('multi_monitor.get_list',return_value='<html></html>'), patch('multi_monitor.render_list',return_value=raw) as fallback:
+            rows=multi.parse_list(source)
+            self.assertIn('cast:abc',rows)
+            fallback.assert_called_once()
+        with patch('multi_monitor.get_list',return_value='<html>安全验证</html>'), patch('multi_monitor.render_list') as fallback:
+            with self.assertRaises(ValueError):
+                multi.parse_list(source)
+            fallback.assert_not_called()

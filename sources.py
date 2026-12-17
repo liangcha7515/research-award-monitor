@@ -14,6 +14,8 @@ class Source:
     rules: tuple[tuple[str, str], ...]
     include_all: bool = False
     limit: int = 50
+    extra_urls: tuple[str, ...] = ()
+    render_dynamic: bool = False
 
     def article(self, url):
         try:
@@ -35,7 +37,7 @@ SOURCES = (
            (('www.nsfc.gov.cn', r'/p1/3381/2824/(\d+)\.html'),), True),
     Source('most', '国家科技管理信息系统', '国家级',
            'https://service.most.gov.cn/index/',
-           (('service.most.gov.cn', r'/kjjh_tztg_all/20\d{6}/(\d+)\.html'),), True),
+           (('service.most.gov.cn', r'/kjjh_tztg_all/20\d{6}/(\d+)\.html'),), True, render_dynamic=True),
     Source('nosta', '国家科学技术奖励工作办公室', '国家级',
            'https://www.nosta.gov.cn/pc/zh/index.shtml',
            (('www.nosta.gov.cn', r'/pc/zh/yclm/tzgg/(\d+)\.shtml'),
@@ -48,11 +50,13 @@ SOURCES = (
            (('cloud.kjt.shandong.gov.cn', r'/newportal/articles/ch00018/20\d{4}/([a-f0-9-]+)\.shtml'),), limit=40),
     Source('jn', '济南市科学技术局', '济南市级',
            'https://jnsti.jinan.gov.cn/',
-           (('jnsti.jinan.gov.cn', r'/col/col(?:13061|11650)/art/20\d{2}/art_([a-f0-9]+)\.html'),)),
+           (('jnsti.jinan.gov.cn', r'/col/col(?:13061|11650)/art/20\d{2}/art_([a-f0-9]+)\.html'),),
+           extra_urls=('https://jnsti.jinan.gov.cn/col/col13061/index.html', 'https://jnsti.jinan.gov.cn/col/col11650/index.html'), render_dynamic=True),
     Source('jnhrss', '济南市人社局', '济南市级',
            'https://jnhrss.jinan.gov.cn/',
            (('jnhrss.jinan.gov.cn', r'/col/col\d+/art/20\d{2}/art_([a-f0-9]+)\.html'),
-            ('jnhrss.jinan.gov.cn', r'/art/20\d{2}/\d{1,2}/\d{1,2}/art_\d+_(\d+)\.html'))),
+            ('jnhrss.jinan.gov.cn', r'/art/20\d{2}/\d{1,2}/\d{1,2}/art_\d+_(\d+)\.html')),
+           extra_urls=('https://jnhrss.jinan.gov.cn/col/col18578/index.html','https://jnhrss.jinan.gov.cn/col/col18309/index.html'), render_dynamic=True),
     Source('crs', '中国铁道学会', '行业学会',
            'https://www.crs.org.cn/tzgg1.jhtml',
            (('www.crs.org.cn', r'/[a-zA-Z0-9_]+/(\d+)\.jhtml'),)),
@@ -61,17 +65,17 @@ SOURCES = (
            (('www.crcc.cn', r'/col/col\d+/art/20\d{2}/art_([a-f0-9]+)\.html'),)),
     Source('cast', '中国科协组织人才', '国家级',
            'https://www.cast.org.cn/xw/tzgg/ZZRC/',
-           (('www.cast.org.cn', r'/xw/tzgg/ZZRC/art/20\d{2}/art_([a-f0-9]+)\.html'),)),
+           (('www.cast.org.cn', r'/xw/tzgg/ZZRC/art/20\d{2}/art_([a-f0-9]+)\.html'),), render_dynamic=True),
     Source('casttalent', '中国科协培训和人才服务中心', '国家级',
            'https://rczx.cast.org.cn/sy/tzgg/index.html',
-           (('rczx.cast.org.cn', r'/sy/tzgg/art/20\d{2}/art_([a-f0-9]+)\.html'),)),
+           (('rczx.cast.org.cn', r'/sy/tzgg/art/20\d{2}/art_([a-f0-9]+)\.html'),), render_dynamic=True),
     Source('sdhrss', '山东省人社厅', '山东省级',
            'https://hrss.shandong.gov.cn/',
            (('hrss.shandong.gov.cn', r'/art/20\d{2}/\d{1,2}/\d{1,2}/art_\d+_(\d+)\.html'),
             ('hrss.shandong.gov.cn', r'/(?:[^/]+/)*t20\d{6}_(\d+)\.html'))),
     Source('jinan', '济南市政府人才公开信息', '济南市级',
            'https://www.jinan.gov.cn/zt/2025nzt/yhyshj/rcbf/qzzp/index.html',
-           (('www.jinan.gov.cn', r'/zt/2025nzt/yhyshj/rcbf/[^/]+/art/20\d{2}/art_([a-f0-9]+)\.html'),)),
+           (('www.jinan.gov.cn', r'/zt/2025nzt/yhyshj/rcbf/[^/]+/art/20\d{2}/art_([a-f0-9]+)\.html'),), render_dynamic=True),
 )
 BY_ID = {s.id: s for s in SOURCES}
 

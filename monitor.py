@@ -35,6 +35,7 @@ class Listing(HTMLParser):
         self.resolve = resolve
         self.groups, self.current = [], None
         self.skip = 0
+        self.recent = ""
 
     def handle_starttag(self, tag, attrs):
         if tag in ('script', 'style'):
@@ -46,7 +47,7 @@ class Listing(HTMLParser):
             a = dict(attrs)
             item = self.resolve(a.get('href') or '')
             if item:
-                self.current = [item, a.get('title') or '', [], [], True]
+                self.current = [item, a.get('title') or '', [], [], True, self.recent]
                 self.groups.append(self.current)
 
     def handle_endtag(self, tag):
@@ -59,14 +60,16 @@ class Listing(HTMLParser):
                 self.current = None
 
     def handle_data(self, value):
+        if not self.skip:
+            self.recent = (self.recent + ' ' + value)[-240:]
         if self.current and not self.skip:
             self.current[2 if self.current[4] else 3].append(value)
 
-def parse(raw, resolve=article):
+def parse(raw, resolve=article, preceding_date=False):
     parser = Listing(resolve)
     parser.feed(raw)
     out = {}
-    for (key, url), title, label, trail, _ in parser.groups:
+    for (key, url), title, label, trail, _, before in parser.groups:
         name = ' '.join(re.sub(r'<br\s*/?>', '', title or ''.join(label), flags=re.I).split())
         # Some official homepages place dates within the same anchor.
         inline = re.search(r'\s*[\[（(]?\s*(20\d{2}[-./]\d{2}[-./]\d{2})\s*[\]）)]?\s*$', name)
@@ -83,6 +86,16 @@ def parse(raw, resolve=article):
             day = dt.date.fromisoformat(re.sub(r'[./]', '-', (prefix or inline)[1] if (prefix or inline) else match[0])).isoformat() if match else None
         except ValueError:
             day = None
+        if preceding_date:
+            # The science cloud listing renders day/month/year ahead of each title.
+            # Require its entire date widget; never infer a date from an adjacent notice.
+            widget = re.search(r'(?<!\d)(\d{1,2})\s*/\s*(\d{1,2})\s*月\s*(20\d{2})\s*年\s*(20\d{2})\s*\.\s*(\d{1,2})\s*$', before)
+            day = None
+            if widget and widget[3] == widget[4] and int(widget[2]) == int(widget[5]):
+                try:
+                    day = dt.date(int(widget[3]), int(widget[2]), int(widget[1])).isoformat()
+                except ValueError:
+                    pass
         if key not in out or (day and not out[key]['published']):
             out[key] = dict(title=name, url=url, published=day)
     if not out:
@@ -269,7 +282,7 @@ def render(items, now, last_fetch, is_sample, health=None):
     topic_cards = []
     for t in TOPICS:
         count = sum(t.id in matching(source_for(k).id, row['title']) for k,row in items.items())
-        ok = sum((health or {}).get(s,{}).get('state') == '成功' for s in t.sources)
+        ok = sum((health or {}).get(s,{}).get('state') in ('成功','部分成功') for s in t.sources)
         detail = ('公开渠道部分覆盖，内部推荐通知须核实' if t.id.startswith('C') else
                   ('已检查公开来源' if ok else '尚无已成功检查的关联来源'))
         topic_cards.append(f'<button type="button" class="topic" data-topic="{t.id}"><span>{esc(t.name)}</span><b>{count}</b><small>{detail}</small></button>')
