@@ -2,11 +2,12 @@
 import argparse
 import datetime as dt
 import html
+from http.client import HTTPException
 from html.parser import HTMLParser
 import json
+import os
 from pathlib import Path
 import re
-import os
 import sys
 import time
 from urllib.error import HTTPError, URLError
@@ -82,28 +83,107 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def read_listing():
-    req = Request(SOURCE, headers={'User-Agent': 'ResearchWatch/0.2 (public science notices)'})
-    with build_opener(NoRedirect).open(req, timeout=25) as response:
-        if response.geturl() != SOURCE:
+def read_page(url, timeout=25):
+    req = Request(url, headers={'User-Agent': 'ResearchWatch/0.2 (public science notices)'})
+    with build_opener(NoRedirect).open(req, timeout=timeout) as response:
+        if response.geturl() != url:
             raise ValueError('官方网页返回了非预期地址。')
         body = response.read(3_000_001)
         if len(body) > 3_000_000:
-            raise ValueError('列表超出读取上限。')
+            raise ValueError('官方网页超出读取上限。')
         return body.decode(response.headers.get_content_charset() or 'utf-8-sig')
 
 
 def fetch():
     for attempt, wait in enumerate((3, 9, None), start=1):
         try:
-            return read_listing()
-        except (URLError, TimeoutError, ConnectionError) as exc:
+            return read_page(SOURCE)
+        except (URLError, TimeoutError, ConnectionError, HTTPException) as exc:
             if isinstance(exc, HTTPError) and exc.code not in (408, 500, 502, 503, 504):
                 raise
             if wait is None:
                 raise
             print(f'第 {attempt} 次请求失败（{exc}），{wait} 秒后重试。', file=sys.stderr, flush=True)
             time.sleep(wait)
+
+
+class ArticleTitle(HTMLParser):
+    """Read the article heading only. The page body never enters the archive."""
+
+    def __init__(self):
+        super().__init__()
+        self.candidates = []
+        self.tag = None
+        self.parts = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'meta':
+            a = dict(attrs)
+            name = (a.get('name') or a.get('property') or '').lower()
+            if name in ('articletitle', 'og:title') and a.get('content'):
+                self.candidates.append(a['content'])
+        elif tag in ('title', 'h1', 'h2'):
+            self.tag = tag
+            self.parts = []
+
+    def handle_data(self, value):
+        if self.tag:
+            self.parts.append(value)
+
+    def handle_endtag(self, tag):
+        if self.tag == tag:
+            self.candidates.append(''.join(self.parts))
+            self.tag = None
+
+
+def is_short(title):
+    return title.endswith(('...', '…'))
+
+
+def completes(short, full):
+    prefix = ''.join(short.rstrip('.…').split())
+    compact = ''.join(full.split())
+    return (len(prefix) >= 6 and len(compact) > len(prefix) and len(full) <= 300
+            and not is_short(full) and compact.startswith(prefix))
+
+
+def full_title(short, page):
+    parser = ArticleTitle()
+    parser.feed(page)
+    matches = []
+    for raw in parser.candidates:
+        title = re.sub(r'<br\s*/?>', '', raw, flags=re.I)
+        title = ' '.join(title.split())
+        title = re.sub(r'\s*[-_|—]+\s*国家自然科学基金委员会(?:官网)?$', '', title)
+        if completes(short, title):
+            matches.append(title)
+    return min(matches, key=len, default=short)
+
+
+def expand_titles(found, old, reviewed):
+    """Reuse completed titles and limit requests to matching NSFC article links."""
+    remaining = 20
+    for key, row in found.items():
+        short = row['title']
+        if not is_short(short):
+            continue
+        for known in (old, reviewed):
+            candidate = known.get(key, {}).get('title', '')
+            if completes(short, candidate):
+                row['title'] = candidate
+                break
+        else:
+            if not remaining or article(row['url']) != (key, row['url']):
+                continue
+            remaining -= 1
+            time.sleep(1)
+            try:
+                row['title'] = full_title(short, read_page(row['url'], timeout=8))
+            except (OSError, ValueError, HTTPException, LookupError) as exc:
+                print(f'{key} 详情暂不可用，保留列表标题（{type(exc).__name__}）。', file=sys.stderr)
+                if isinstance(exc, HTTPError) and exc.code in (403, 429, 503):
+                    remaining = 0
+
 
 def status(row, now):
     start, end = row.get('opens'), row.get('deadline')
@@ -117,7 +197,7 @@ def merged(old, new, verified):
     # Reapply review-only fields from the current file so corrections can be withdrawn.
     items = {k: {field: v.get(field) for field in ('title', 'url', 'published')} for k, v in old.items()}
     for key, row in new.items():
-        prev = items.get(key, {})
+        prev = items.get(key, {'published': None})
         items[key] = {**prev, **{k: v for k,v in row.items() if v is not None}}
     for key, row in verified.items():
         if key in items:
@@ -126,7 +206,7 @@ def merged(old, new, verified):
                     items[key][field] = row[field]
             if not items[key].get('published'):
                 items[key]['published'] = row['published']
-            if items[key]['title'].endswith(('...', '…')):
+            if is_short(items[key]['title']) and completes(items[key]['title'], row['title']):
                 items[key]['title'] = row['title']
     return items
 
@@ -178,6 +258,7 @@ def run(output, archive, offline=False):
             raise ValueError('请检查历史归档格式，勿导入离线示例。')
         old = data['items']
         found = parse(fetch())
+        expand_titles(found, old, verified)
         items = merged(old, found, verified)
         last = dt.datetime.now(dt.timezone.utc).isoformat()
     now = dt.datetime.now(dt.timezone.utc)
@@ -194,7 +275,9 @@ def run(output, archive, offline=False):
         write_json(archive, {'sample': False, 'items': items})
     added = len(items.keys() - old.keys())
     changed = sum(items[k] != old[k] for k in old)
-    report(f'本次解析 {len(found)} 条，新增 {added} 条，更新 {changed} 条，历史累计 {len(items)} 条。')
+    shortened = sum(is_short(row['title']) for row in items.values())
+    report(f'本次解析 {len(found)} 条，新增 {added} 条，更新 {changed} 条，历史累计 {len(items)} 条。'
+           f'其中 {shortened} 条标题仍有省略。')
 
 
 def main():
@@ -205,7 +288,7 @@ def main():
     args = cli.parse_args()
     try:
         run(args.output, args.archive, args.offline)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, LookupError, TypeError, HTTPException) as exc:
         report('本次运行失败，不能据此判断是否有新增公告。请检查采集日志。')
         raise SystemExit(f'{type(exc).__name__} — {exc}') from exc
 

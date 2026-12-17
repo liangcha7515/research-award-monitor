@@ -11,6 +11,8 @@
 3. 在成功运行页面的 Artifacts 中下载 `research-watch-preview`，解压后打开 `index.html`。其中 `notices.json` 包含本次成功采集时间。每次预览保留 14 天。
 4. 仅当数据发生变化时，程序将 `archive/notices.json` 提交到默认分支。如果分支保护阻止提交，可先查看预览并调整归档方案，无需取消保护。
 
+列表标题如有省略，程序先核对已有的完整标题，再按需读取同一官网的详情页，每次最多读取 20 篇，间隔至少一秒。只有题名前缀相符才补全。详情暂不可用时保留列表题名，并在摘要中列出仍有省略的数量。
+
 ## 运行安排
 
 - 计划每天北京时间 08:17 检查一次。GitHub 的定时执行可能推迟，公开仓库连续 60 天没有活动时应检查任务是否仍启用。见 [GitHub 定时任务说明](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)。

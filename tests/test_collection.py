@@ -84,10 +84,35 @@ class CollectionTests(unittest.TestCase):
     def test_retry_temporary_errors_only(self):
         unavailable = HTTPError(monitor.SOURCE, 503, 'unavailable', {}, None)
         denied = HTTPError(monitor.SOURCE, 403, 'denied', {}, None)
-        with patch('sys.stderr'), patch('monitor.time.sleep') as pause, patch('monitor.read_listing',
+        with patch('sys.stderr'), patch('monitor.time.sleep') as pause, patch('monitor.read_page',
                 side_effect=[unavailable, TimeoutError(), LISTING, denied]) as request:
             self.assertEqual(monitor.fetch(), LISTING)
             self.assertEqual(pause.call_count, 2)
             with self.assertRaises(HTTPError):
                 monitor.fetch()
             self.assertEqual(request.call_count, 4)
+
+    def test_complete_title_checks_prefix(self):
+        short = '关于发布科研项目...'
+        page = ('<title>关于发布科研项目<br>申报指南 - 国家自然科学基金委员会</title>'
+                '<meta name="ArticleTitle" content="其他通知">')
+        self.assertEqual(monitor.full_title(short, page), '关于发布科研项目申报指南')
+        self.assertEqual(monitor.full_title(short, '<title>错误</title>'), short)
+        self.assertEqual(monitor.full_title(short, '<h1>关于发布科研项目<br>指南</h1>'),
+                         '关于发布科研项目指南')
+
+    @patch('monitor.time.sleep')
+    def test_reuse_detail_and_preserve_id(self, wait):
+        listing = '<li><a href="145508.html">关于发布科研项目...</a></li>'
+        with patch('monitor.read_page', return_value='<title>关于发布科研项目指南</title>') as get:
+            first = self.collect(listing)
+            second = self.collect(listing)
+            self.assertEqual(first['nsfc:145508']['title'], '关于发布科研项目指南')
+            self.assertEqual(first, second)
+            get.assert_called_once_with('https://www.nsfc.gov.cn/p1/3381/2824/145508.html', timeout=8)
+
+    @patch('monitor.time.sleep')
+    def test_detail_unavailable_keeps_listing(self, wait):
+        listing = '<li><a href="145508.html">关于发布科研项目...</a></li>'
+        with patch('sys.stderr'), patch('monitor.read_page', side_effect=TimeoutError()):
+            self.assertEqual(self.collect(listing)['nsfc:145508']['title'], '关于发布科研项目...')
