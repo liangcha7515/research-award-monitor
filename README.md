@@ -22,7 +22,7 @@
 
 ## 本地运行
 
-使用 Python 3.10 或更新版本，仅依赖标准库。在仓库根目录执行以下命令。
+使用 Python 3.10 或更新版本，采集程序仅依赖标准库。已安装 google-chrome 的环境会同时检查桌面和窄屏布局、筛选与申报状态切换。在仓库根目录执行以下命令。
 
 ```sh
 python3 -m unittest discover -s tests -v

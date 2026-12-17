@@ -84,6 +84,8 @@ class CollectionTests(unittest.TestCase):
     def test_retry_temporary_errors_only(self):
         unavailable = HTTPError(monitor.SOURCE, 503, 'unavailable', {}, None)
         denied = HTTPError(monitor.SOURCE, 403, 'denied', {}, None)
+        self.addCleanup(unavailable.close)
+        self.addCleanup(denied.close)
         with patch('sys.stderr'), patch('monitor.time.sleep') as pause, patch('monitor.read_page',
                 side_effect=[unavailable, TimeoutError(), LISTING, denied]) as request:
             self.assertEqual(monitor.fetch(), LISTING)

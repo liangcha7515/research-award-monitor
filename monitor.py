@@ -85,7 +85,12 @@ class NoRedirect(HTTPRedirectHandler):
 
 def read_page(url, timeout=25):
     req = Request(url, headers={'User-Agent': 'ResearchWatch/0.2 (public science notices)'})
-    with build_opener(NoRedirect).open(req, timeout=timeout) as response:
+    try:
+        response = build_opener(NoRedirect).open(req, timeout=timeout)
+    except HTTPError as exc:
+        exc.close()
+        raise
+    with response:
         if response.geturl() != url:
             raise ValueError('官方网页返回了非预期地址。')
         body = response.read(3_000_001)
