@@ -58,16 +58,17 @@ footer{margin-top:22px;font-size:13px}
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" width="28" height="28" aria-hidden="true"><circle cx="16" cy="16" r="13"/><circle cx="16" cy="16" r="7"/><path d="M16 16 27 5"/><circle cx="16" cy="16" r="2" fill="currentColor"/></svg>
 科研信息监测中心</div><div>@@INFO@@</div></div>
 <header><div><h1>科研项目与奖项</h1>
-<p>中国铁建 · 济南 · 山东 · 国家级 | 19 项监测主题</p></div>
+<p>中国铁建 · 济南 · 山东 · 国家级 · 行业奖项 | @@TOPIC_COUNT@@ 项监测主题</p></div>
 <p class="total">收录 <b>@@COUNT@@</b> 条</p></header>
-<details open><summary>官方来源采集状态</summary><div class="source-grid">@@SOURCES@@</div><small>失败表示本次无法核验新增；历史记录继续保留。公开渠道不能替代内部通知。</small></details>
-<details><summary>19项监测主题（点击主题查看）</summary>@@TOPICS@@</details>
+<details><summary>信息来源采集状态</summary><div class="source-grid">@@SOURCES@@</div><small>失败表示本次无法核验新增；历史记录继续保留。公开渠道不能替代内部通知。</small></details>
+<details><summary>@@TOPIC_COUNT@@项监测主题（点击主题查看）</summary>@@TOPICS@@</details>
 <section aria-label="科研通知列表">
 <div class="filters">
 <label>搜索公告<input id="search" type="search" placeholder="输入标题或说明中的关键词"></label>
 <label>监测主题<select id="topic"><option value="">全部主题</option>@@TOPIC_OPTIONS@@</select></label>
 <label>申报状态<select id="status"><option value="">全部状态</option><option>未开始</option><option>申报中</option><option>已截止</option><option>日期待核对</option><option>信息公告</option></select></label>
-<label>监测层级<select id="level"><option value="">全部层级</option><option>股份公司级</option><option>济南市级</option><option>山东省级</option><option>国家级</option></select></label>
+<label>监测层级<select id="level"><option value="">全部层级</option><option>股份公司级</option><option>济南市级</option><option>山东省级</option><option>国家级</option><option>行业奖项</option></select></label>
+<label>行业报奖阶段<select id="award-stage"><option value="">全部公告</option><option>申报/提名</option><option>结果/公示</option><option>规则/其他</option></select></label>
 <label>来源<select id="source"><option value="">全部来源</option>@@SOURCE_OPTIONS@@</select></label>
 </div>
 <p id="count" role="status">共 @@COUNT@@ 条 · 按发布日期排序</p>
@@ -82,6 +83,7 @@ const select = document.getElementById('status');
 const topic = document.getElementById('topic');
 const level = document.getElementById('level');
 const source = document.getElementById('source');
+const award = document.getElementById('award-stage');
 const rows = Array.from(document.querySelectorAll('#notices li'));
 function filterRows() {
   const word = keyword.value.trim().toLowerCase();
@@ -91,7 +93,8 @@ function filterRows() {
     row.hidden = !(text.toLowerCase().includes(word) && (!select.value || row.dataset.status === select.value) &&
       (!topic.value || row.dataset.topics.split(' ').includes(topic.value)) &&
       (!level.value || row.dataset.level.split(' ').includes(level.value)) &&
-      (!source.value || row.dataset.source === source.value));
+      (!source.value || row.dataset.source === source.value) &&
+      (!award.value || row.dataset.awardStage === award.value));
     if (!row.hidden) n++;
   }
   document.getElementById('empty').hidden = n !== 0;
@@ -110,10 +113,10 @@ function refresh() {
   filterRows();
 }
 keyword.addEventListener('input', filterRows);
-for (const element of [select,topic,level,source]) element.addEventListener('change', filterRows);
+for (const element of [select,topic,level,source,award]) element.addEventListener('change', filterRows);
 document.querySelectorAll('button[data-topic]').forEach(button => button.addEventListener('click', () => {
   topic.value = button.dataset.topic;
-  keyword.value = ''; select.value = ''; level.value = ''; source.value = '';
+  keyword.value = ''; select.value = ''; level.value = ''; source.value = ''; award.value = '';
   filterRows(); topic.scrollIntoView({block:'center'}); topic.focus({preventScroll:true});
 }));
 refresh();

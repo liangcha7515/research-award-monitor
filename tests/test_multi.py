@@ -13,7 +13,7 @@ from topics import TOPICS, matching
 
 class MultiTests(unittest.TestCase):
     def test_registry_and_matching(self):
-        self.assertEqual(len(TOPICS),19)
+        self.assertEqual(len(TOPICS),31)
         self.assertEqual(matching('jn','关于发布济南市科技计划“揭榜挂帅”榜单的通知'),['J1'])
         self.assertEqual(matching('jn','转发山东省重点研发计划指南'),['S1'])
         self.assertEqual(matching('crs','中国铁道学会铁路青年人才托举工程入选名单'),['C2'])
@@ -76,3 +76,56 @@ class MultiTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 multi.parse_list(source)
             fallback.assert_not_called()
+
+    def test_engineering_sources_and_title_matching(self):
+        from topics import award_stage, ENGINEERING_TOPICS
+        from sources import SOURCES
+        self.assertEqual(len(ENGINEERING_TOPICS),12)
+        self.assertEqual(len({s.id for s in SOURCES}),len(SOURCES))
+        for topic in ENGINEERING_TOPICS:
+            self.assertTrue(all(i in BY_ID for i in topic.sources))
+        examples = (
+            ('crs','中国铁道学会关于2026年度“中国铁道学会科学技术奖”推荐工作的通知','E1'),
+            ('chts','关于申报“2026年度中国公路学会科学技术奖”的通知','E2'),
+            ('cacem','关于开展2026年工程建设科学技术奖提名工作的通知','E4'),
+            ('bucea','关于组织申报2026年度“华夏建设科学技术奖”项目的通知','E4'),
+            ('csrme','关于2026年度中国岩石力学与工程学会科学技术奖推荐工作的通知','E5'),
+            ('hhu','关于组织开展2026年度大禹水利科学技术奖提名工作的通知','E6'),
+            ('usts','关于组织申报2026地理信息科学技术奖的通知','E7'),
+            ('csm','关于申报2027年中国钢铁工业协会中国金属学会冶金科学技术奖的通知','E8'),
+            ('cmes','关于2026年度机械工业科学技术奖提名工作的通知','E9'),
+            ('cie','关于2026中国电子学会科学技术奖提名推荐工作的通知','E10'),
+            ('cses','关于2026年度环境保护科学技术奖提名工作的通知','E11'),
+            ('ciesc','关于开展2026年度中国化工学会科学技术奖提名工作的通知','E12'),
+        )
+        for source,title,topic in examples:
+            self.assertIn(topic,matching(source,title))
+            self.assertEqual(award_stage(title),'申报/提名')
+        self.assertEqual(matching('cbmf','建材科技奖颁奖典礼采购公告'),[])
+        self.assertEqual(matching('bucea','关于组织推荐华夏建设科学技术奖专家入库的通知'),[])
+        self.assertEqual(award_stage('2026年度中国公路学会科学技术奖申报项目公示'),'结果/公示')
+        self.assertEqual(award_stage('中国公路学会科技奖奖励办法'),'规则/其他')
+
+    def test_query_article_canonical(self):
+        source=BY_ID['cacem']
+        valid='https://www.cacem.com.cn/index.php?a=show&c=index&catid=126&id=4948&m=content'
+        key,url=source.article(valid)
+        self.assertEqual(key,'cacem:4948')
+        self.assertEqual(source.article(url),(key,url))
+        self.assertEqual(url,valid)
+        self.assertIsNone(source.article(valid+'&id=1'))
+        self.assertIsNone(source.article(valid.replace('www.cacem.com.cn','fake.example')))
+        self.assertIsNone(source.article(valid.replace('catid=126','catid=127')))
+        self.assertIsNone(source.article(valid+'&next=https://example.org'))
+
+    def test_engineering_stage_and_strict_parser(self):
+        src=BY_ID['chts']
+        html='<li><a href="/kjpj/KJJL/art/2026/art_abc.html"><h3>中国公路学会科技奖申报通知</h3><p>通知介绍，曾于2025-11-11召开会议</p></a>2026-03-26</li><li><a href="/kjpj/KJJL/art/2026/art_def.html"><h3>科技奖公示</h3><p>2025-11-11召开会议</p></a></li>'
+        rows=core.parse(html,src.article,strict_date=True)
+        self.assertEqual(rows['chts:abc']['title'],'中国公路学会科技奖申报通知')
+        self.assertEqual(rows['chts:abc']['published'],'2026-03-26')
+        self.assertIsNone(rows['chts:def']['published'])
+        page=core.render(rows,dt.datetime(2026,12,17,tzinfo=dt.timezone.utc),None,True)
+        self.assertIn('data-award-stage="申报/提名"',page)
+        self.assertIn('行业奖项',page)
+        self.assertIn('31项监测主题',page)

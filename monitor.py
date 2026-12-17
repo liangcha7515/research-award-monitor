@@ -14,7 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from sources import SOURCES, source_for, category
-from topics import TOPICS, BY_TOPIC, matching
+from topics import TOPICS, BY_TOPIC, matching, ENGINEERING_LEVEL, award_stage
 
 SOURCE = 'https://www.nsfc.gov.cn/p1/3381/2824/zntg.html'
 ARTICLE = re.compile(r'/p1/3381/2824/(\d+)\.html')
@@ -36,6 +36,7 @@ class Listing(HTMLParser):
         self.groups, self.current = [], None
         self.skip = 0
         self.recent = ""
+        self.heading = False
 
     def handle_starttag(self, tag, attrs):
         if tag in ('script', 'style'):
@@ -44,18 +45,24 @@ class Listing(HTMLParser):
             return
         if tag == 'a':
             self.current = None
+            self.heading = False
             a = dict(attrs)
             item = self.resolve(a.get('href') or '')
             if item:
-                self.current = [item, a.get('title') or '', [], [], True, self.recent]
+                self.current = [item, a.get('title') or '', [], [], True, self.recent, []]
                 self.groups.append(self.current)
+        elif self.current and self.current[4] and tag in ('h1','h2','h3','h4','h5'):
+            self.heading = True
 
     def handle_endtag(self, tag):
         if tag in ('script', 'style') and self.skip:
             self.skip -= 1
         if self.current:
+            if tag in ('h1','h2','h3','h4','h5'):
+                self.heading = False
             if tag == 'a':
                 self.current[4] = False
+                self.heading = False
             if tag == 'li':
                 self.current = None
 
@@ -64,26 +71,37 @@ class Listing(HTMLParser):
             self.recent = (self.recent + ' ' + value)[-240:]
         if self.current and not self.skip:
             self.current[2 if self.current[4] else 3].append(value)
+            if self.current[4] and self.heading:
+                self.current[6].append(value)
 
-def parse(raw, resolve=article, preceding_date=False):
+def parse(raw, resolve=article, preceding_date=False, strict_date=False):
     parser = Listing(resolve)
     parser.feed(raw)
     out = {}
-    for (key, url), title, label, trail, _, before in parser.groups:
-        name = ' '.join(re.sub(r'<br\s*/?>', '', title or ''.join(label), flags=re.I).split())
+    for (key, url), title, label, trail, _, before, heading in parser.groups:
+        name = ' '.join(re.sub(r'<br\s*/?>', '', title or ''.join(heading) or ''.join(label), flags=re.I).split())
+        explicitly = re.search(r'(?:发布时间|发布日期|发表时间|发布于)\s*[:：]?\s*(20\d{2}[-./]\d{2}[-./]\d{2})', ' '.join(label)) if strict_date else None
+        if strict_date:
+            name = re.split(r'\s*(?:发布时间|发布日期|发表时间|发布于)\s*[:：]?\s*20\d{2}[-./]\d{2}[-./]\d{2}', name, maxsplit=1)[0].strip()
         # Some official homepages place dates within the same anchor.
         inline = re.search(r'\s*[\[（(]?\s*(20\d{2}[-./]\d{2}[-./]\d{2})\s*[\]）)]?\s*$', name)
         prefix = re.match(r'^\s*[\[（(]?\s*(20\d{2}[-./]\d{2}[-./]\d{2})\s*[\]）)]?\s*', name)
         if prefix:
             name = name[prefix.end():].strip()
             inline = None
-        match = prefix or inline or DATE.search(' '.join(trail)) or DATE.search(''.join(label))
+        match = prefix or inline
+        if strict_date:
+            # No extraction from prose or a nearby notice's publication date.
+            trailing = re.match(r'^\s*(?:(?:发布时间|发布日期|发表时间)\s*[:：]?\s*)?(20\d{2}[-./]\d{2}[-./]\d{2})', ' '.join(trail))
+            match = match or explicitly or trailing
+        else:
+            match = match or DATE.search(' '.join(trail)) or DATE.search(''.join(label))
         if inline:
             name = name[:inline.start()].strip()
-        if not name:
+        if not name or (strict_date and len(name) > 300):
             continue
         try:
-            day = dt.date.fromisoformat(re.sub(r'[./]', '-', (prefix or inline)[1] if (prefix or inline) else match[0])).isoformat() if match else None
+            day = dt.date.fromisoformat(re.sub(r'[./]', '-', (match[1] if match.lastindex else match[0]))).isoformat() if match else None
         except ValueError:
             day = None
         if preceding_date:
@@ -120,7 +138,11 @@ def read_page(url, timeout=25):
         body = response.read(3_000_001)
         if len(body) > 3_000_000:
             raise ValueError('官方网页超出读取上限。')
-        return body.decode(response.headers.get_content_charset() or 'utf-8-sig')
+        charset = response.headers.get_content_charset()
+        if not charset:
+            declared = re.search(br'<meta[^>]+charset\s*=\s*[\"\']?([a-zA-Z0-9_-]+)', body[:8192], re.I)
+            charset = declared[1].decode('ascii') if declared else 'utf-8-sig'
+        return body.decode(charset)
 
 
 def fetch():
@@ -251,19 +273,23 @@ def render(items, now, last_fetch, is_sample, health=None):
         kind = category(row['title'])
         tags = matching(source.id,row['title'])
         levels = ' '.join(dict.fromkeys(BY_TOPIC[t].level for t in tags)) or source.level
+        engineering = any(t.startswith('E') for t in tags)
+        stage = award_stage(row['title']) if engineering else ''
         topic_names = ' · '.join(BY_TOPIC[t].name for t in tags) or '其他历史通知'
         level_display = ' / '.join(levels.split())
         label = status(row, now)
         if not row.get('opens') and not row.get('deadline') and kind in ('科技奖励', '公示与管理', '人才与荣誉') and re.search(r'公示|名单|获奖|目录|结果|绩效|结题|验收|决定|备案', row['title']) and not re.search(r'申报|申请|提名|推荐工作|征集|评选', row['title']):
+            label = '信息公告'
+        if engineering and stage != '申报/提名' and not row.get('opens') and not row.get('deadline'):
             label = '信息公告'
         deadline = dt.datetime.fromisoformat(row['deadline']).astimezone(CST).strftime('%Y-%m-%d %H:%M') if row.get('deadline') else '待核对'
         opens = row.get('opens') or ''
         when = row.get('deadline') or ''
         note = '<p class="note">' + esc(row['note']) + '</p>' if row.get('note') else ''
         dates = (f'<span>开放 <b>{esc(opens or "待核对")}</b></span><span>截止 <b>{deadline}</b></span>'
-                 if opens or when else '<span>申报时间请查阅原文</span>')
-        cards.append(f'<li data-status="{label}" data-kind="{kind}" data-source="{source.id}" data-level="{levels}" data-topics="{" ".join(tags)}" data-opens="{esc(opens)}" data-end="{esc(when)}">'
-                     f'<div class="meta"><span class="badge">{label}</span><span>{esc(level_display)} · {source.name}</span><span>{kind}</span><span>发布于 {esc(row.get("published") or "待核对")}</span></div>'
+                 if opens or when else '<span>请查阅设奖方原文，转发单位截止时间不等于行业截止时间</span>' if source.level == '高校转发' else '<span>申报时间请查阅原文</span>')
+        cards.append(f'<li data-status="{label}" data-kind="{kind}" data-source="{source.id}" data-award-stage="{esc(stage)}" data-level="{levels}" data-topics="{" ".join(tags)}" data-opens="{esc(opens)}" data-end="{esc(when)}">'
+                     f'<div class="meta"><span class="badge">{label}</span><span>{esc(level_display)} · {source.name}</span><span>{esc(stage or kind)}</span><span>发布于 {esc(row.get("published") or "待核对")}</span></div>'
                      f'<a class="title" href="{esc(row["url"])}" target="_blank" rel="noopener noreferrer">{esc(row["title"])}</a>'
                      f'<p class="topic-label">{esc(topic_names)}</p>{note}<small>{dates}</small></li>')
     info = ('离线预览 · 仅含人工核对的公告' if is_sample else
@@ -288,12 +314,12 @@ def render(items, now, last_fetch, is_sample, health=None):
         topic_cards.append(f'<button type="button" class="topic" data-topic="{t.id}"><span>{esc(t.name)}</span><b>{count}</b><small>{detail}</small></button>')
     source_options = ''.join(f'<option value="{s.id}">{esc(s.name)}</option>' for s in SOURCES)
     topic_sections = []
-    for level in ('股份公司级','济南市级','山东省级','国家级'):
+    for level in ('股份公司级','济南市级','山东省级','国家级',ENGINEERING_LEVEL):
         group = ''.join(card for t,card in zip(TOPICS,topic_cards) if t.level == level)
         topic_sections.append(f'<h3>{level}</h3><div class="topic-grid">{group}</div>')
     template = (template.replace('@@SOURCES@@',''.join(source_cards))
                 .replace('@@TOPIC_OPTIONS@@',topic_options).replace('@@SOURCE_OPTIONS@@',source_options)
-                .replace('@@TOPICS@@',''.join(topic_sections)))
+                .replace('@@TOPICS@@',''.join(topic_sections)).replace('@@TOPIC_COUNT@@',str(len(TOPICS))))
     return template.replace('@@INFO@@', info).replace('@@COUNT@@', str(len(cards))).replace('@@UPDATED@@', now.astimezone(CST).strftime('%Y-%m-%d %H:%M')).replace('@@ROWS@@', '\n'.join(cards))
 
 def write_json(path, data):

@@ -63,7 +63,7 @@ def render_list(url):
 
 def parse_list(source):
     raw = get_list(source)
-    kwargs = {'preceding_date': source.id == 'sdcloud'}
+    kwargs = {'preceding_date': source.id == 'sdcloud', 'strict_date': source.level in ('行业学会/协会','高校转发','行业学会')}
     try:
         return core.parse(raw, source.article, **kwargs)
     except ValueError as exc:
