@@ -22,7 +22,15 @@ a{overflow-wrap:anywhere;color:var(--teal);text-underline-offset:4px}
 header a{color:#b0ece1;font-size:.92rem}
 .total{padding-right:25px;font-size:15px;color:#c3eae9}
 .total b{font-size:42px;color:white;margin:0 6px;font-weight:600;line-height:1.2}
-.filters{display:grid;grid-template-columns:2fr 1fr;gap:16px}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px}
+.source-grid,.topic-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:9px}
+.source-card,.topic{border:1px solid var(--line);border-radius:10px;background:white;padding:12px 14px;text-align:left;font-family:inherit;color:var(--ink);overflow-wrap:anywhere}
+.source-card a{font-weight:600;font-size:14px}.source-card div{font-size:14px}.source-card p,.topic small{font-size:12px;color:var(--muted);margin-top:4px}
+.health[data-state="成功"]{color:#006249}.health[data-state="失败"]{color:#a63829}
+details{margin:16px 0}summary{cursor:pointer;font-weight:650}
+h3{font-size:15px;margin:14px 0 8px}.topic{display:grid;grid-template-columns:1fr auto;gap:3px;cursor:pointer}.topic:hover{border-color:var(--teal)}.topic b{color:var(--teal)}.topic small{grid-column:1/-1;display:block}
+.topic-label{color:var(--teal);font-size:13px;margin:-3px 0 8px}
+
 label{font-size:14px;font-weight:600}
 input,select{display:block;width:100%;height:44px;border:1px solid #bccdd4;border-radius:8px;padding:6px 12px;background:white;color:inherit;font-weight:400;line-height:1.4;font-family:inherit;font-size:16px;margin-top:6px}
 :focus-visible{outline:3px solid #269d99;outline-offset:3px}
@@ -50,12 +58,17 @@ footer{margin-top:22px;font-size:13px}
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" width="28" height="28" aria-hidden="true"><circle cx="16" cy="16" r="13"/><circle cx="16" cy="16" r="7"/><path d="M16 16 27 5"/><circle cx="16" cy="16" r="2" fill="currentColor"/></svg>
 科研信息监测中心</div><div>@@INFO@@</div></div>
 <header><div><h1>科研项目与奖项</h1>
-<a href="https://www.nsfc.gov.cn/p1/3381/2824/zntg.html" target="_blank" rel="noopener noreferrer">国家自然科学基金委员会 · 项目指南 ↗</a></div>
+<p>中国铁建 · 济南 · 山东 · 国家级 | 19 项监测主题</p></div>
 <p class="total">收录 <b>@@COUNT@@</b> 条</p></header>
-<section aria-label="项目指南列表">
+<details open><summary>官方来源采集状态</summary><div class="source-grid">@@SOURCES@@</div><small>失败表示本次无法核验新增；历史记录继续保留。公开渠道不能替代内部通知。</small></details>
+<details><summary>19项监测主题（点击主题查看）</summary>@@TOPICS@@</details>
+<section aria-label="科研通知列表">
 <div class="filters">
 <label>搜索公告<input id="search" type="search" placeholder="输入标题或说明中的关键词"></label>
-<label>申报状态<select id="status"><option value="">全部状态</option><option>未开始</option><option>申报中</option><option>已截止</option><option>日期待核对</option></select></label>
+<label>监测主题<select id="topic"><option value="">全部主题</option>@@TOPIC_OPTIONS@@</select></label>
+<label>申报状态<select id="status"><option value="">全部状态</option><option>未开始</option><option>申报中</option><option>已截止</option><option>日期待核对</option><option>信息公告</option></select></label>
+<label>监测层级<select id="level"><option value="">全部层级</option><option>股份公司级</option><option>济南市级</option><option>山东省级</option><option>国家级</option></select></label>
+<label>来源<select id="source"><option value="">全部来源</option>@@SOURCE_OPTIONS@@</select></label>
 </div>
 <p id="count" role="status">共 @@COUNT@@ 条 · 按发布日期排序</p>
 <p id="empty" hidden>没有符合条件的公告，请调整关键词或申报状态。</p>
@@ -66,13 +79,19 @@ footer{margin-top:22px;font-size:13px}
 <script>
 const keyword = document.getElementById('search');
 const select = document.getElementById('status');
+const topic = document.getElementById('topic');
+const level = document.getElementById('level');
+const source = document.getElementById('source');
 const rows = Array.from(document.querySelectorAll('#notices li'));
 function filterRows() {
   const word = keyword.value.trim().toLowerCase();
   let n = 0;
   for (const row of rows) {
     const text = row.querySelector('.title').textContent + (row.querySelector('.note')?.textContent || '');
-    row.hidden = !(text.toLowerCase().includes(word) && (!select.value || row.dataset.status === select.value));
+    row.hidden = !(text.toLowerCase().includes(word) && (!select.value || row.dataset.status === select.value) &&
+      (!topic.value || row.dataset.topics.split(' ').includes(topic.value)) &&
+      (!level.value || row.dataset.level.split(' ').includes(level.value)) &&
+      (!source.value || row.dataset.source === source.value));
     if (!row.hidden) n++;
   }
   document.getElementById('empty').hidden = n !== 0;
@@ -84,14 +103,19 @@ function refresh() {
     const start = row.dataset.opens ? Date.parse(row.dataset.opens + 'T00:00:00+08:00') : NaN;
     const end = Date.parse(row.dataset.end);
     const state = now >= end ? '已截止' : now < start ? '未开始' :
-      now >= start && now < end ? '申报中' : '日期待核对';
+      now >= start && now < end ? '申报中' : row.dataset.status === '信息公告' ? '信息公告' : '日期待核对';
     row.dataset.status = state;
     row.querySelector('.badge').textContent = state;
   }
   filterRows();
 }
 keyword.addEventListener('input', filterRows);
-select.addEventListener('change', filterRows);
+for (const element of [select,topic,level,source]) element.addEventListener('change', filterRows);
+document.querySelectorAll('button[data-topic]').forEach(button => button.addEventListener('click', () => {
+  topic.value = button.dataset.topic;
+  keyword.value = ''; select.value = ''; level.value = ''; source.value = '';
+  filterRows(); topic.scrollIntoView({block:'center'}); topic.focus({preventScroll:true});
+}));
 refresh();
 setInterval(refresh, 30000);
 document.addEventListener('visibilitychange', refresh);
