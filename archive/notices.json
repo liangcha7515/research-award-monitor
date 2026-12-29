@@ -519,7 +519,7 @@
       "published": null
     },
     "cie:17106": {
-      "title": "2026中国电子学会科学技术奖拟授奖名单公示",
+      "title": "2026中国电子学会科学技术奖拟授奖名单公示（公示已结束）",
       "url": "https://www.cie.org.cn/list_43/17106.html",
       "published": "2026-12-11"
     },
@@ -879,9 +879,9 @@
       "published": "2026-03-25"
     },
     "usts:6028": {
-      "published": null,
       "title": "关于组织申报2026年度“华夏建设科学技术奖”的通知",
-      "url": "https://kjcyc.usts.edu.cn/info/1046/6028.htm"
+      "url": "https://kjcyc.usts.edu.cn/info/1046/6028.htm",
+      "published": null
     }
   }
 }
